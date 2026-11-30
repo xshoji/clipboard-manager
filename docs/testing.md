@@ -131,6 +131,10 @@ Missing or invalid E2E storage configuration is a fatal startup error. The E2E
 host must never fall back to the production store or an unrequested in-memory
 store.
 
+The image save sheet starts in this validated case directory in the E2E host.
+The image export test writes and verifies its PNG there; normal case teardown
+removes it with the store. Production uses the system's default save location.
+
 The temporary store is persistent for the lifetime of a test case, so a future
 same-case relaunch can verify persistence. Different cases never share it.
 

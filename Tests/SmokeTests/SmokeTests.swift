@@ -1041,8 +1041,9 @@ final class SmokeUITests: XCTestCase {
     /// Writes a unique 4x4 PNG to the case-specific pasteboard and waits until the
     /// host app renders the corresponding image history row. UUID bytes are
     /// encoded into the pixels so repeated test runs cannot be deduplicated.
+    @discardableResult
     private func seedImageClipboardHistory(app: XCUIApplication,
-                                           timeout: TimeInterval = 15) throws {
+                                           timeout: TimeInterval = 15) throws -> Data {
         let bitmap = try XCTUnwrap(NSBitmapImageRep(
             bitmapDataPlanes: nil,
             pixelsWide: 4,
@@ -1077,6 +1078,7 @@ final class SmokeUITests: XCTestCase {
         let imageRowText = list.staticTexts.matching(predicate).firstMatch
         XCTAssertTrue(exists(imageRowText, timeout: timeout),
                       "Seeded clipboard image did not appear within \(timeout)s; dumping tree:\n\(app.debugDescription)")
+        return pngData
     }
 
     /// Generates a high-contrast PNG containing a short OCR marker, writes it
@@ -1193,6 +1195,46 @@ final class SmokeUITests: XCTestCase {
         )).firstMatch
         XCTAssertTrue(exists(savedRow, timeout: 5),
                       "Cmd+S should add the edited text as a new history entry")
+    }
+
+    func testCommandSSavesSelectedHistoryImage() throws {
+        let directory = try XCTUnwrap(storeDirectory)
+        let app = makeApp()
+        app.launch()
+
+        let settingsWindow = app.windows["settingsWindow"]
+        if settingsWindow.exists {
+            settingsWindow.buttons.element(boundBy: 0).click()
+            XCTAssertTrue(waitForNonExistence(settingsWindow, timeout: 5))
+        }
+
+        let expectedPNG = try seedImageClipboardHistory(app: app)
+        let currentText = try seedClipboardHistory(app: app, text: "E2ECurrentText")
+        let imageRow = imageHistoryRow(in: app)
+        XCTAssertTrue(exists(imageRow, timeout: 5))
+        imageRow.click()
+        app.typeKey("s", modifierFlags: .command)
+
+        let sheet = app.sheets.firstMatch
+        let saveButton = sheet.buttons["Save"]
+        XCTAssertTrue(exists(saveButton, timeout: 5), "Cmd+S should open the native save sheet")
+        let screenshot = XCTAttachment(screenshot: sheet.screenshot())
+        screenshot.name = "Image Save Sheet"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
+        let filename = "HistoryExport"
+        let nameField = sheet.textFields.firstMatch
+        nameField.click()
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText(filename)
+        saveButton.click()
+
+        let destination = directory.appendingPathComponent("\(filename).png")
+        XCTAssertTrue(waitUntil(timeout: 5) { FileManager.default.fileExists(atPath: destination.path) },
+                      "The named PNG should be saved in the isolated test directory")
+        XCTAssertEqual(try Data(contentsOf: destination), expectedPNG)
+        XCTAssertEqual(pasteboard.string(forType: .string), currentText)
     }
 
     // MARK: - Tests: Keyboard Navigation & Macro Execution

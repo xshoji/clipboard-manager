@@ -7,13 +7,15 @@ final class AppCoordinator {
     let mainWindow: MainWindowCoordinator
     let settingsWindow: SettingsWindowCoordinator
 
-    init(settings: AppSettings, historyViewModel: HistoryViewModel, settingsViewModel: SettingsViewModel) {
+    init(settings: AppSettings, historyViewModel: HistoryViewModel, settingsViewModel: SettingsViewModel,
+         imageSaveDirectory: URL?) {
         settingsWindow = SettingsWindowCoordinator(
             settings: settings,
             viewModel: settingsViewModel,
             historyViewModel: historyViewModel
         )
-        mainWindow = MainWindowCoordinator(settings: settings, viewModel: historyViewModel)
+        mainWindow = MainWindowCoordinator(settings: settings, viewModel: historyViewModel,
+                                           imageSaveDirectory: imageSaveDirectory)
         mainWindow.onShowSettings = { [weak settingsWindow] in settingsWindow?.show() }
     }
 

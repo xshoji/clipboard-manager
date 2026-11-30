@@ -290,6 +290,11 @@ final class AppContainer {
             configurationManager: settingsConfiguration
         )
         menuBarController = MenuBarController(settings: settings)
-        coordinator = AppCoordinator(settings: settings, historyViewModel: historyViewModel, settingsViewModel: settingsViewModel)
+        coordinator = AppCoordinator(
+            settings: settings,
+            historyViewModel: historyViewModel,
+            settingsViewModel: settingsViewModel,
+            imageSaveDirectory: configuration.isE2E ? configuration.storeURL.deletingLastPathComponent() : nil
+        )
     }
 }

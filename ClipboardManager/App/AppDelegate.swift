@@ -618,6 +618,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         // opening a text-edit sheet unregisters Cmd+E, and after closing the sheet
         // the hotkey is never re-registered, so Cmd+E stops working (beep only).
         let closingWindow = notification.object as? NSWindow
+        if closingWindow?.attachedSheet != nil { return }
         let hasVisibleOwnedWindow = NSApp.windows.contains { other in
             other !== closingWindow
                 && other.isVisible

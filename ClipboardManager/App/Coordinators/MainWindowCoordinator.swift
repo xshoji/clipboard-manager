@@ -1,5 +1,20 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
+
+@MainActor
+private final class HistoryPanel: NSPanel {
+    var onSaveImage: () -> Bool = { false }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if isKeyWindow, attachedSheet == nil, modifiers == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "s", onSaveImage() {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
 
 @MainActor
 protocol MainWindowLifecycle: AnyObject {
@@ -14,6 +29,8 @@ final class MainWindowCoordinator: MainWindowLifecycle {
     let settings: AppSettings
     let viewModel: HistoryViewModel
     private(set) var windowController: MainWindowController?
+    private let imageSaveDirectory: URL?
+    private var isSavingImage = false
     var onInstallHotkeys: () -> Void = {}
     var onUninstallHotkeys: () -> Void = {}
     var onClearHistory: () -> Void = {}
@@ -25,9 +42,10 @@ final class MainWindowCoordinator: MainWindowLifecycle {
         PreviewImageEditor.shared.editImage(snapshot: snapshot)
     }
 
-    init(settings: AppSettings, viewModel: HistoryViewModel) {
+    init(settings: AppSettings, viewModel: HistoryViewModel, imageSaveDirectory: URL?) {
         self.settings = settings
         self.viewModel = viewModel
+        self.imageSaveDirectory = imageSaveDirectory
     }
 
     func show(focusSearch: Bool) {
@@ -52,9 +70,10 @@ final class MainWindowCoordinator: MainWindowLifecycle {
     }
 
     private func makeWindow(focusSearch: Bool) {
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 640),
+        let panel = HistoryPanel(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 640),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .utilityWindow, .fullSizeContentView],
             backing: .buffered, defer: false)
+        panel.onSaveImage = { [weak self] in self?.saveSelectedImage() ?? false }
         panel.titlebarAppearsTransparent = true
         panel.titleVisibility = .hidden
         panel.isMovableByWindowBackground = true
@@ -82,6 +101,49 @@ final class MainWindowCoordinator: MainWindowLifecycle {
         let controller = MainWindowController(window: panel, settings: settings)
         controller.lifecycle = self
         windowController = controller
+    }
+
+    private func saveSelectedImage() -> Bool {
+        guard let item = viewModel.selectedItem, item.isImage,
+              let window = windowController?.window else { return false }
+        guard !isSavingImage else { return true }
+        isSavingImage = true
+        // The current clipboard can change before the save panel has opened.
+        let currentImage = item.isCurrent ? viewModel.currentSnapshot?.imageData : nil
+
+        Task {
+            defer { isSavingImage = false }
+            let data = item.isCurrent ? currentImage : await viewModel.imageData(id: item.id)
+            let type: UTType? = if let data { await ImageFileExport.contentType(of: data) } else { nil }
+            guard window.isKeyWindow, window.attachedSheet == nil else { return }
+            guard let data, let type else {
+                let alert = NSAlert()
+                alert.messageText = "Image could not be saved"
+                alert.informativeText = "The selected image is unavailable or its format could not be read."
+                _ = await alert.beginSheetModal(for: window)
+                return
+            }
+
+            let panel = NSSavePanel()
+            panel.title = "Save Image"
+            panel.nameFieldStringValue = "Clipboard Image"
+            panel.allowedContentTypes = [type]
+            if let imageSaveDirectory { panel.directoryURL = imageSaveDirectory }
+            panel.canCreateDirectories = true
+            guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
+
+            do {
+                try await ImageFileExport.write(data, to: url)
+            } catch {
+                let alert = NSAlert(error: error)
+                if window.isVisible {
+                    _ = await alert.beginSheetModal(for: window)
+                } else {
+                    alert.runModal()
+                }
+            }
+        }
+        return true
     }
 
     private func position(_ window: NSWindow) {
